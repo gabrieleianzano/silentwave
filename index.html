@@ -1302,14 +1302,22 @@ async function startLive() {
     // 6. Setup DJ data receiver (PING → PONG, SYNC_REPORT)
     setupDJDataReceiver(state.livekitRoom);
 
-    // 7. Publish audio track
+    // 7. Publish audio track — high quality music settings
     const audioTrack = await LivekitClient.createLocalAudioTrack({
       deviceId: deviceId || undefined,
       echoCancellation: false,
       noiseSuppression: false,
       autoGainControl: false,
+      channelCount: 2,        // stereo
+      sampleRate: 48000,      // 48kHz
+      sampleSize: 16,
     });
-    await state.livekitRoom.localParticipant.publishTrack(audioTrack);
+    await state.livekitRoom.localParticipant.publishTrack(audioTrack, {
+      audioPreset: {
+        maxBitrate: 128_000,  // 128 kbps
+      },
+      dtx: false,             // disable discontinuous transmission (keeps quality during silence)
+    });
 
     state.isLive = true;
 
