@@ -83,6 +83,49 @@
   .btn-pause:hover { background: rgba(255,204,0,0.1); box-shadow: 0 0 15px rgba(255,204,0,0.3); }
   .btn-pause.paused { background: rgba(255,204,0,0.15); color: #ffcc00; }
 
+
+  /* ─── DJ PASSWORD MODAL ─── */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.85);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-overlay.active { display: flex; }
+  .modal-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 2.5rem 2rem;
+    width: 100%;
+    max-width: 360px;
+    text-align: center;
+  }
+  .modal-title {
+    font-family: 'Bebas Neue', cursive;
+    font-size: 1.8rem;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+    margin-bottom: 0.5rem;
+  }
+  .modal-subtitle {
+    font-size: 0.65rem;
+    color: var(--muted);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    margin-bottom: 1.5rem;
+  }
+  .modal-error {
+    font-size: 0.65rem;
+    color: var(--accent2);
+    margin-top: 0.75rem;
+    min-height: 1rem;
+    letter-spacing: 0.1em;
+  }
+
   /* ─── NOISE TEXTURE ─── */
   body::before {
     content: '';
@@ -1043,6 +1086,23 @@
   </div>
 </div>
 
+<!-- ═══════════════ DJ PASSWORD MODAL ═══════════════ -->
+<div class="modal-overlay" id="dj-password-modal">
+  <div class="modal-box">
+    <div class="modal-title">🎛️ Accesso DJ</div>
+    <div class="modal-subtitle">Inserisci la password per continuare</div>
+    <input class="input-field" id="dj-password-input" type="password" placeholder="Password" 
+      onkeydown="if(event.key==='Enter') checkDJPassword()">
+    <button class="btn btn-primary" style="width:100%;margin-top:1rem" onclick="checkDJPassword()">
+      ENTRA
+    </button>
+    <button class="btn btn-secondary" style="width:100%;margin-top:0.5rem;font-size:0.6rem" onclick="closeDJModal()">
+      Annulla
+    </button>
+    <div class="modal-error" id="dj-password-error"></div>
+  </div>
+</div>
+
 <!-- Toast -->
 <div class="toast" id="toast"></div>
 
@@ -1087,10 +1147,34 @@ function goToLanding() {
   showScreen('landing');
 }
 
+// ── DJ Password (change this to whatever you want) ──
+const DJ_PASSWORD = 'silentwave2024';
+
 function goToDJ() {
-  showScreen('dj-view');
-  populateMicList();
-  initMeterUI();
+  document.getElementById('dj-password-input').value = '';
+  document.getElementById('dj-password-error').textContent = '';
+  document.getElementById('dj-password-modal').classList.add('active');
+  setTimeout(() => document.getElementById('dj-password-input').focus(), 100);
+}
+
+function checkDJPassword() {
+  const pw = document.getElementById('dj-password-input').value;
+  if (pw === DJ_PASSWORD) {
+    document.getElementById('dj-password-modal').classList.remove('active');
+    showScreen('dj-view');
+    populateMicList();
+    initMeterUI();
+  } else {
+    document.getElementById('dj-password-error').textContent = '❌ Password errata';
+    document.getElementById('dj-password-input').value = '';
+    document.getElementById('dj-password-input').focus();
+  }
+}
+
+function closeDJModal() {
+  document.getElementById('dj-password-modal').classList.remove('active');
+  document.getElementById('dj-password-input').value = '';
+  document.getElementById('dj-password-error').textContent = '';
 }
 
 function goToListener() {

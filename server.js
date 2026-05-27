@@ -7,10 +7,10 @@ const LIVEKIT_API_KEY    = process.env.LIVEKIT_API_KEY    || 'APIWA3B6mHmKXpc';
 const LIVEKIT_API_SECRET = process.env.LIVEKIT_API_SECRET || 'TyEdrhrverdI0QGqeonlffLIlFUXzVpWfBCfeNfkmAM7';
 const PORT = process.env.PORT || 3000;
 
-// Railway fornisce automaticamente RAILWAY_PUBLIC_DOMAIN
-const PUBLIC_URL = process.env.RAILWAY_PUBLIC_DOMAIN
-  ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
-  : `http://localhost:${PORT}`;
+// Render fornisce automaticamente RENDER_EXTERNAL_URL
+const PUBLIC_URL = process.env.RENDER_EXTERNAL_URL
+  || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null)
+  || `http://localhost:${PORT}`;
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
