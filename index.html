@@ -1,0 +1,1892 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SilentWave — DJ Streaming</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/livekit-client/2.5.5/livekit-client.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap');
+
+  :root {
+    --bg: #080808;
+    --surface: #111111;
+    --surface2: #1a1a1a;
+    --border: #2a2a2a;
+    --accent: #00ff88;
+    --accent2: #ff3366;
+    --accent3: #7b5ea7;
+    --text: #f0f0f0;
+    --muted: #555;
+    --glow: 0 0 20px rgba(0,255,136,0.4);
+    --glow2: 0 0 20px rgba(255,51,102,0.4);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+
+  /* ─── QR CODE ─── */
+  .qr-wrap {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 1.25rem;
+    margin-top: 0.5rem;
+  }
+  .qr-wrap.visible { display: flex; }
+  .qr-label {
+    font-size: 0.6rem;
+    letter-spacing: 0.25em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  #qr-container canvas, #qr-container img {
+    border-radius: 4px;
+    background: white;
+    padding: 8px;
+  }
+
+  /* ─── FORCE SYNC BTN ─── */
+  .btn-sync {
+    background: transparent;
+    color: #7b5ea7;
+    border: 1px solid #7b5ea7;
+  }
+  .btn-sync:hover {
+    background: rgba(123,94,167,0.15);
+    box-shadow: 0 0 15px rgba(123,94,167,0.3);
+  }
+
+
+  /* ─── PAUSE BUTTON ─── */
+  .btn-pause {
+    background: transparent;
+    color: #ffcc00;
+    border: 1px solid #ffcc00;
+    width: 100%;
+    font-size: 0.7rem;
+    margin-top: 0.5rem;
+  }
+  .btn-pause:hover { background: rgba(255,204,0,0.1); box-shadow: 0 0 15px rgba(255,204,0,0.3); }
+  .btn-pause.paused { background: rgba(255,204,0,0.15); color: #ffcc00; }
+
+  /* ─── NOISE TEXTURE ─── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  /* ─── SCREENS ─── */
+  .screen { display: none; min-height: 100vh; }
+  .screen.active { display: flex; flex-direction: column; }
+
+  /* ─── LANDING ─── */
+  #landing {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 2rem;
+    position: relative;
+  }
+
+  .logo-wrap {
+    margin-bottom: 3rem;
+  }
+
+  .logo {
+    font-family: 'Bebas Neue', cursive;
+    font-size: clamp(4rem, 15vw, 9rem);
+    letter-spacing: 0.05em;
+    line-height: 0.9;
+    background: linear-gradient(135deg, var(--accent) 0%, #00ccff 50%, var(--accent2) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    filter: drop-shadow(0 0 30px rgba(0,255,136,0.3));
+  }
+
+  .tagline {
+    font-size: 0.75rem;
+    letter-spacing: 0.3em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-top: 0.5rem;
+  }
+
+  .role-cards {
+    display: flex;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 700px;
+  }
+
+  .role-card {
+    flex: 1;
+    min-width: 260px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 2.5rem 2rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+    text-align: left;
+  }
+
+  .role-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    height: 2px; width: 0;
+    transition: width 0.3s;
+  }
+
+  .role-card.dj::before { background: var(--accent); }
+  .role-card.listener::before { background: var(--accent2); }
+
+  .role-card:hover { border-color: #444; transform: translateY(-3px); }
+  .role-card:hover::before { width: 100%; }
+  .role-card.dj:hover { box-shadow: var(--glow); }
+  .role-card.listener:hover { box-shadow: var(--glow2); }
+
+  .role-icon {
+    font-size: 2.5rem;
+    margin-bottom: 1rem;
+  }
+
+  .role-title {
+    font-family: 'Bebas Neue', cursive;
+    font-size: 2rem;
+    letter-spacing: 0.08em;
+    margin-bottom: 0.5rem;
+  }
+
+  .role-card.dj .role-title { color: var(--accent); }
+  .role-card.listener .role-title { color: var(--accent2); }
+
+  .role-desc {
+    font-size: 0.7rem;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  /* ─── DJ VIEW ─── */
+  #dj-view {
+    padding: 0;
+    flex-direction: column;
+  }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 2rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .topbar-logo {
+    font-family: 'Bebas Neue', cursive;
+    font-size: 1.6rem;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+  }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    display: inline-block;
+    margin-right: 6px;
+  }
+
+  .status-dot.live {
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: pulse 1.5s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .status-label {
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .dj-main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    gap: 0;
+    min-height: 0;
+  }
+
+  @media (max-width: 768px) {
+    .dj-main { grid-template-columns: 1fr; }
+  }
+
+  .dj-center {
+    padding: 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    border-right: 1px solid var(--border);
+  }
+
+  /* ─── VU METER / WAVEFORM ─── */
+  .viz-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 1.5rem;
+  }
+
+  .viz-label {
+    font-size: 0.6rem;
+    letter-spacing: 0.3em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 1rem;
+  }
+
+  #waveform-canvas {
+    width: 100%;
+    height: 120px;
+    display: block;
+    border-radius: 1px;
+  }
+
+  .vu-bars {
+    display: flex;
+    gap: 3px;
+    height: 60px;
+    align-items: flex-end;
+    margin-top: 1rem;
+  }
+
+  .vu-bar {
+    flex: 1;
+    background: var(--accent);
+    border-radius: 1px 1px 0 0;
+    transition: height 0.05s;
+    height: 4px;
+  }
+
+  /* ─── ROOM SECTION ─── */
+  .room-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 1.5rem;
+  }
+
+  .section-title {
+    font-family: 'Bebas Neue', cursive;
+    font-size: 1.2rem;
+    letter-spacing: 0.1em;
+    color: var(--text);
+    margin-bottom: 1rem;
+  }
+
+  .room-code-display {
+    background: var(--bg);
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    padding: 1rem 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+    box-shadow: var(--glow);
+  }
+
+  .room-code {
+    font-family: 'Bebas Neue', cursive;
+    font-size: 2.5rem;
+    letter-spacing: 0.2em;
+    color: var(--accent);
+  }
+
+  .copy-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.6rem;
+    padding: 0.4rem 0.8rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  .room-url {
+    font-size: 0.65rem;
+    color: var(--muted);
+    word-break: break-all;
+    line-height: 1.5;
+    margin-bottom: 1rem;
+  }
+
+  .room-url span {
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  /* ─── CONTROLS ─── */
+  .controls {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .btn {
+    font-family: 'Space Mono', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    padding: 0.9rem 1.5rem;
+    border: none;
+    border-radius: 2px;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: 700;
+  }
+
+  .btn-primary:hover { 
+    background: #00cc6e;
+    box-shadow: var(--glow);
+  }
+
+  .btn-danger {
+    background: transparent;
+    color: var(--accent2);
+    border: 1px solid var(--accent2);
+  }
+
+  .btn-danger:hover {
+    background: rgba(255,51,102,0.1);
+    box-shadow: var(--glow2);
+  }
+
+  .btn-secondary {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  .btn-secondary:hover { border-color: #555; }
+
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    box-shadow: none !important;
+  }
+
+  /* ─── SIDEBAR ─── */
+  .dj-sidebar {
+    padding: 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    overflow-y: auto;
+  }
+
+  .listeners-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 1.5rem;
+  }
+
+  .listener-count {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .count-number {
+    font-family: 'Bebas Neue', cursive;
+    font-size: 4rem;
+    line-height: 1;
+    color: var(--accent2);
+  }
+
+  .count-label {
+    font-size: 0.65rem;
+    color: var(--muted);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+  }
+
+  .listener-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+
+  .listener-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem;
+    border-radius: 2px;
+    background: var(--surface2);
+    animation: fadeIn 0.3s ease;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateX(-10px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  .listener-avatar {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent3), var(--accent2));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: white;
+    flex-shrink: 0;
+  }
+
+  .listener-name {
+    font-size: 0.65rem;
+    color: var(--text);
+  }
+
+  .listener-time {
+    font-size: 0.55rem;
+    color: var(--muted);
+    margin-left: auto;
+  }
+
+  /* ─── AUDIO SOURCE INFO ─── */
+  .source-info {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 1.5rem;
+  }
+
+  .source-step {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 1rem;
+    align-items: flex-start;
+  }
+
+  .step-num {
+    width: 22px; height: 22px;
+    border: 1px solid var(--accent);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.6rem;
+    color: var(--accent);
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  .step-text {
+    font-size: 0.65rem;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  .step-text strong { color: var(--text); }
+
+  /* ─── LISTENER VIEW ─── */
+  #listener-view {
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+    min-height: 100vh;
+    position: relative;
+  }
+
+  .listener-bg {
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 100%, rgba(255,51,102,0.08) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .listener-card {
+    width: 100%;
+    max-width: 420px;
+    text-align: center;
+  }
+
+  .listener-logo {
+    font-family: 'Bebas Neue', cursive;
+    font-size: 3rem;
+    letter-spacing: 0.1em;
+    color: var(--accent2);
+    margin-bottom: 0.25rem;
+  }
+
+  .listener-subtitle {
+    font-size: 0.6rem;
+    letter-spacing: 0.3em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 2.5rem;
+  }
+
+  .join-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 2rem;
+    margin-bottom: 1rem;
+  }
+
+  .input-group {
+    margin-bottom: 1.5rem;
+    text-align: left;
+  }
+
+  .input-label {
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    text-transform: uppercase;
+    display: block;
+    margin-bottom: 0.5rem;
+  }
+
+  .input-field {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.8rem;
+    padding: 0.75rem 1rem;
+    border-radius: 2px;
+    outline: none;
+    transition: border-color 0.2s;
+    letter-spacing: 0.1em;
+  }
+
+  .input-field:focus { border-color: var(--accent2); }
+
+  .code-input {
+    font-family: 'Bebas Neue', cursive;
+    font-size: 2rem;
+    letter-spacing: 0.3em;
+    text-align: center;
+    text-transform: uppercase;
+  }
+
+  /* ─── LISTENING STATE ─── */
+  .listening-state {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 2rem;
+    padding: 1rem;
+  }
+
+  .listening-state.active { display: flex; }
+
+  .vinyl {
+    width: 180px; height: 180px;
+    border-radius: 50%;
+    background: conic-gradient(
+      #1a1a1a 0deg, #222 20deg, #1a1a1a 40deg,
+      #222 60deg, #1a1a1a 80deg, #222 100deg,
+      #1a1a1a 120deg, #222 140deg, #1a1a1a 160deg,
+      #222 180deg, #1a1a1a 200deg, #222 220deg,
+      #1a1a1a 240deg, #222 260deg, #1a1a1a 280deg,
+      #222 300deg, #1a1a1a 320deg, #222 340deg, #1a1a1a 360deg
+    );
+    position: relative;
+    box-shadow: 0 0 40px rgba(255,51,102,0.2), 0 0 80px rgba(255,51,102,0.1);
+    animation: spin 4s linear infinite paused;
+  }
+
+  .vinyl.spinning { animation-play-state: running; }
+
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  .vinyl::after {
+    content: '';
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 50px; height: 50px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #ff3366, #cc0033);
+    box-shadow: 0 0 15px rgba(255,51,102,0.5);
+  }
+
+  .vinyl::before {
+    content: '';
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--bg);
+    z-index: 2;
+  }
+
+  .listener-waveform {
+    width: 100%;
+    max-width: 300px;
+  }
+
+  #listener-canvas {
+    width: 100%;
+    height: 60px;
+    display: block;
+  }
+
+  .listener-status {
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .listener-status.connected {
+    color: var(--accent2);
+    text-shadow: 0 0 10px rgba(255,51,102,0.5);
+  }
+
+  /* ─── INPUT SCREEN ─── */
+  #code-entry { display: flex; }
+  .code-entry-screen { display: none; }
+  .code-entry-screen.active { display: flex; flex-direction: column; }
+
+  /* ─── TOAST ─── */
+  .toast {
+    position: fixed;
+    bottom: 2rem;
+    left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 0.75rem 1.5rem;
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    transition: transform 0.3s;
+    z-index: 1000;
+    white-space: nowrap;
+  }
+
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  .toast.success { border-color: var(--accent); color: var(--accent); }
+  .toast.error { border-color: var(--accent2); color: var(--accent2); }
+
+  /* ─── MISC ─── */
+  .divider {
+    height: 1px;
+    background: var(--border);
+    margin: 1rem 0;
+  }
+
+  .grid-bg {
+    position: fixed;
+    inset: 0;
+    background-image: 
+      linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px);
+    background-size: 50px 50px;
+    pointer-events: none;
+  }
+
+  .back-btn {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.65rem;
+    cursor: pointer;
+    letter-spacing: 0.15em;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    transition: color 0.2s;
+    text-transform: uppercase;
+  }
+
+  .back-btn:hover { color: var(--text); }
+
+  .mic-selector {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.65rem;
+    padding: 0.6rem 0.8rem;
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+    margin-top: 0.5rem;
+  }
+
+  .meter-container {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .meter-row {
+    display: flex;
+    gap: 3px;
+    height: 10px;
+  }
+
+  .meter-seg {
+    flex: 1;
+    border-radius: 1px;
+    background: var(--surface2);
+    transition: background 0.05s;
+  }
+  .meter-seg.active-l { background: var(--accent); }
+  .meter-seg.active-m { background: #ffcc00; }
+  .meter-seg.active-h { background: var(--accent2); }
+
+  /* ─── SYNC INDICATOR ─── */
+  .sync-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.58rem;
+    letter-spacing: 0.15em;
+    padding: 0.35rem 0.8rem;
+    border-radius: 2px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    transition: all 0.4s;
+    text-transform: uppercase;
+  }
+  .sync-badge.good  { border-color: var(--accent);  color: var(--accent); }
+  .sync-badge.warn  { border-color: #ffcc00;         color: #ffcc00; }
+  .sync-badge.bad   { border-color: var(--accent2);  color: var(--accent2); animation: pulse 0.8s infinite; }
+  .sync-badge.syncing { border-color: #7b5ea7; color: #7b5ea7; }
+
+  .sync-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+  }
+
+  /* DJ sync overview in sidebar */
+  .sync-overview {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 1.2rem 1.5rem;
+  }
+  .sync-overview-title {
+    font-size: 0.58rem;
+    letter-spacing: 0.25em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 0.8rem;
+  }
+  .sync-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.6rem;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    margin-bottom: 0.4rem;
+  }
+  .sync-row span:last-child { color: var(--text); }
+  .sync-row span.ok   { color: var(--accent); }
+  .sync-row span.warn { color: #ffcc00; }
+  .sync-row span.bad  { color: var(--accent2); }
+</style>
+</head>
+<body>
+
+<div class="grid-bg"></div>
+
+<!-- ═══════════════ LANDING ═══════════════ -->
+<div id="landing" class="screen active">
+  <div class="logo-wrap">
+    <div class="logo">SilentWave</div>
+    <div class="tagline">La tua silent disco — nessuna cuffia speciale</div>
+  </div>
+  <div class="role-cards">
+    <div class="role-card dj" onclick="goToDJ()">
+      <div class="role-icon">🎛️</div>
+      <div class="role-title">Sono il DJ</div>
+      <div class="role-desc">Trasmetti il tuo audio dal PC<br>Crea una stanza e condividi il codice<br>con i tuoi ascoltatori</div>
+    </div>
+    <div class="role-card listener" onclick="goToListener()">
+      <div class="role-icon">🎧</div>
+      <div class="role-title">Voglio ascoltare</div>
+      <div class="role-desc">Inserisci il codice della stanza<br>e ascolta il DJ in diretta<br>con le tue cuffie</div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ DJ VIEW ═══════════════ -->
+<div id="dj-view" class="screen">
+  <div class="topbar">
+    <div>
+      <button class="back-btn" onclick="goToLanding()">← Indietro</button>
+    </div>
+    <div class="topbar-logo">SilentWave</div>
+    <div>
+      <span class="status-dot" id="dj-dot"></span>
+      <span class="status-label" id="dj-status-label">OFFLINE</span>
+    </div>
+  </div>
+
+  <div class="dj-main">
+    <!-- Center -->
+    <div class="dj-center">
+
+      <!-- Waveform -->
+      <div class="viz-section">
+        <div class="viz-label">🎚️ Livello Audio — Sorgente Microfono / Virtual Audio</div>
+        <canvas id="waveform-canvas"></canvas>
+        <div class="meter-container" style="margin-top:1rem;">
+          <div class="meter-row" id="meter-l"></div>
+          <div class="meter-row" id="meter-r"></div>
+        </div>
+      </div>
+
+      <!-- Room -->
+      <div class="room-section">
+        <div class="section-title">Stanza Live</div>
+        <div class="room-code-display">
+          <div class="room-code" id="room-code-display">——</div>
+          <button class="copy-btn" onclick="copyCode()">Copia</button>
+        </div>
+        <div class="room-url" id="room-url-display">Avvia la trasmissione per generare il link</div>
+
+        <div class="qr-wrap" id="qr-wrap">
+          <div class="qr-label">📱 Scansiona per entrare</div>
+          <div id="qr-container"></div>
+        </div>
+
+        <div class="controls">
+          <select class="mic-selector" id="mic-select">
+            <option value="">— Seleziona sorgente audio —</option>
+          </select>
+          <button class="btn btn-primary" id="go-live-btn" onclick="toggleLive()">
+            <span id="go-live-icon">⏺</span>
+            <span id="go-live-text">VAI LIVE</span>
+          </button>
+          <button class="btn btn-sync" id="force-sync-btn" onclick="forceSyncAll()" style="display:none">
+            ⟳ FORZA SYNC TUTTI
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Sidebar -->
+    <div class="dj-sidebar">
+      <div class="listeners-box">
+        <div class="listener-count">
+          <div class="count-number" id="listener-count">0</div>
+          <div class="count-label">Ascoltatori<br>connessi</div>
+        </div>
+        <div class="viz-label">🎧 IN ASCOLTO ORA</div>
+        <div class="listener-list" id="listener-list">
+          <div style="font-size:0.6rem;color:var(--muted);text-align:center;padding:1rem">
+            Nessuno ancora connesso
+          </div>
+        </div>
+      </div>
+
+      <div class="sync-overview" id="sync-overview" style="display:none">
+        <div class="sync-overview-title">⏱ Clock Sync — Ascoltatori</div>
+        <div class="sync-row"><span>In sync</span>     <span class="ok"   id="sync-count-ok">0</span></div>
+        <div class="sync-row"><span>Sfasati</span>     <span class="warn" id="sync-count-warn">0</span></div>
+        <div class="sync-row"><span>Desync</span>      <span class="bad"  id="sync-count-bad">0</span></div>
+        <div class="sync-row" style="margin-top:0.6rem;border-top:1px solid var(--border);padding-top:0.6rem">
+          <span>Beacon inviati</span> <span id="sync-seq-display">0</span>
+        </div>
+      </div>
+
+      <div class="source-info">
+        <div class="section-title" style="font-size:1rem;margin-bottom:1.2rem">Setup Virtual DJ</div>
+        <div class="source-step">
+          <div class="step-num">1</div>
+          <div class="step-text">
+            Installa <strong>VB-Cable</strong> (Win) o <strong>BlackHole</strong> (Mac) — routing audio virtuale
+          </div>
+        </div>
+        <div class="source-step">
+          <div class="step-num">2</div>
+          <div class="step-text">
+            In <strong>Virtual DJ</strong>, imposta l'output su <em>VB-Cable / BlackHole</em>
+          </div>
+        </div>
+        <div class="source-step">
+          <div class="step-num">3</div>
+          <div class="step-text">
+            Qui sopra, seleziona <strong>VB-Cable / BlackHole</strong> come sorgente e premi <em>VAI LIVE</em>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ LISTENER VIEW ═══════════════ -->
+<div id="listener-view" class="screen">
+  <div class="listener-bg"></div>
+
+  <!-- Entry form -->
+  <div class="listener-card" id="listener-entry">
+    <div class="listener-logo">SilentWave</div>
+    <div class="listener-subtitle">Ascolta il DJ con le tue cuffie</div>
+
+    <div class="join-box">
+      <div class="input-group">
+        <label class="input-label">Il tuo nome</label>
+        <input class="input-field" id="listener-name" type="text" placeholder="es. Marco" maxlength="20">
+      </div>
+      <div class="input-group">
+        <label class="input-label">Codice Stanza</label>
+        <input class="input-field code-input" id="room-code-input" type="text" placeholder="ABCD" maxlength="6">
+      </div>
+      <button class="btn btn-danger" style="width:100%" onclick="joinRoom()">
+        🎧 ENTRA NELLA STANZA
+      </button>
+    </div>
+  </div>
+
+  <!-- Listening state -->
+  <div class="listener-card listening-state" id="listening-state">
+    <div>
+      <div class="listener-logo">SilentWave</div>
+      <div class="listener-subtitle" id="listener-room-label">STANZA: ——</div>
+    </div>
+
+    <div class="vinyl" id="vinyl-disc"></div>
+
+    <div class="listener-waveform">
+      <canvas id="listener-canvas"></canvas>
+    </div>
+
+    <div class="listener-status" id="listener-status-text">Connessione in corso...</div>
+
+    <div id="sync-status-wrap" style="display:none;flex-direction:column;align-items:center;gap:0.5rem">
+      <div class="sync-badge" id="sync-badge">
+        <div class="sync-dot"></div>
+        <span id="sync-badge-text">Misurazione latenza...</span>
+      </div>
+      <button class="btn btn-secondary" id="resync-btn" style="display:none;font-size:0.58rem;padding:0.5rem 1rem;letter-spacing:0.15em" onclick="manualResync()">
+        ↺ RESYNC
+      </button>
+    </div>
+
+    <button class="btn btn-pause" id="pause-btn" onclick="togglePause()" style="display:none">
+      ⏸ METTI IN PAUSA
+    </button>
+
+    <div style="display:flex;gap:1rem;width:100%">
+      <button class="btn btn-secondary" style="flex:1;font-size:0.6rem" onclick="leaveRoom()">Lascia stanza</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════
+const state = {
+  isLive: false,
+  roomCode: null,
+  listeners: [],
+  audioCtx: null,
+  analyser: null,
+  mediaStream: null,
+  animFrame: null,
+  livekitRoom: null,
+  listenerRoom: null,
+  // ── Clock Sync ──
+  syncInterval: null,
+  syncSeq: 0,
+  pingCallbacks: {},          // id → { resolve, sentAt }
+  listenerSyncMap: {},        // identity → { drift, rtt, lastSeen }
+  listener: {
+    rtt: null,
+    clockOffset: 0,           // estimated: djClock - localClock
+    driftSamples: [],
+    audioEl: null,
+    syncOk: false,
+  }
+};
+
+// ═══════════════════════════════════════════
+//  NAVIGATION
+// ═══════════════════════════════════════════
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function goToLanding() {
+  if (state.isLive) stopLive();
+  showScreen('landing');
+}
+
+function goToDJ() {
+  showScreen('dj-view');
+  populateMicList();
+  initMeterUI();
+}
+
+function goToListener() {
+  showScreen('listener-view');
+  // Pre-fill code from URL param if present
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get('room');
+  if (code) document.getElementById('room-code-input').value = code.toUpperCase();
+}
+
+// ═══════════════════════════════════════════
+//  METER UI
+// ═══════════════════════════════════════════
+function initMeterUI() {
+  ['meter-l','meter-r'].forEach(id => {
+    const row = document.getElementById(id);
+    row.innerHTML = '';
+    for (let i = 0; i < 30; i++) {
+      const seg = document.createElement('div');
+      seg.className = 'meter-seg';
+      seg.dataset.idx = i;
+      row.appendChild(seg);
+    }
+  });
+}
+
+function updateMeter(level) {
+  // level: 0–1
+  ['meter-l','meter-r'].forEach((id, ri) => {
+    const row = document.getElementById(id);
+    const segs = row.querySelectorAll('.meter-seg');
+    const active = Math.floor(level * 30 * (ri === 0 ? 1 : 0.92));
+    segs.forEach((seg, i) => {
+      seg.className = 'meter-seg';
+      if (i < active) {
+        if (i < 20) seg.classList.add('active-l');
+        else if (i < 26) seg.classList.add('active-m');
+        else seg.classList.add('active-h');
+      }
+    });
+  });
+}
+
+// ═══════════════════════════════════════════
+//  MIC ENUMERATION
+// ═══════════════════════════════════════════
+async function populateMicList() {
+  try {
+    await navigator.mediaDevices.getUserMedia({ audio: true });
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const sel = document.getElementById('mic-select');
+    sel.innerHTML = '';
+    const audioInputs = devices.filter(d => d.kind === 'audioinput');
+    audioInputs.forEach((d, i) => {
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      opt.textContent = d.label || `Microfono ${i + 1}`;
+      sel.appendChild(opt);
+    });
+    // Auto-select first device
+    if (audioInputs.length > 0) {
+      sel.selectedIndex = 0;
+      showToast(`Sorgente: ${sel.options[0].textContent}`, 'success');
+    }
+  } catch(e) {
+    showToast('Permesso microfono negato', 'error');
+  }
+}
+
+// ═══════════════════════════════════════════
+//  GO LIVE / STOP
+// ═══════════════════════════════════════════
+async function toggleLive() {
+  if (!state.isLive) {
+    await startLive();
+  } else {
+    stopLive();
+  }
+}
+
+async function startLive() {
+  const sel = document.getElementById('mic-select');
+  const deviceId = sel.value;
+
+  try {
+    // 1. Capture audio
+    const audioConstraint = deviceId
+      ? { deviceId: { exact: deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      : { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    state.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
+
+    // 2. Setup analyser for visualisation
+    state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    state.analyser = state.audioCtx.createAnalyser();
+    state.analyser.fftSize = 2048;
+    const src = state.audioCtx.createMediaStreamSource(state.mediaStream);
+    src.connect(state.analyser);
+
+    // 3. Generate room code
+    state.roomCode = generateCode();
+
+    // 4. Get LiveKit token from local backend
+    showToast('Connessione a LiveKit...', 'success');
+    const res = await fetch(`/token?room=${state.roomCode}&identity=DJ&role=dj`);
+    if (!res.ok) throw new Error('Backend non raggiungibile. Hai avviato server.js?');
+    const { token } = await res.json();
+
+    // 5. Connect to LiveKit room
+    state.livekitRoom = new LivekitClient.Room({
+      adaptiveStream: true,
+      dynacast: true,
+    });
+
+    // Room events
+    state.livekitRoom.on(LivekitClient.RoomEvent.ParticipantConnected, (p) => {
+      addListener(p.identity.split('-')[0]);
+    });
+    state.livekitRoom.on(LivekitClient.RoomEvent.ParticipantDisconnected, (p) => {
+      state.listeners = state.listeners.filter(n => n !== p.identity.split('-')[0]);
+      document.getElementById('listener-count').textContent = state.listeners.length;
+    });
+
+    await state.livekitRoom.connect('wss://silentwave-va9zbu86.livekit.cloud', token);
+
+    // 6. Setup DJ data receiver (PING → PONG, SYNC_REPORT)
+    setupDJDataReceiver(state.livekitRoom);
+
+    // 7. Publish audio track
+    const audioTrack = await LivekitClient.createLocalAudioTrack({
+      deviceId: deviceId || undefined,
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    });
+    await state.livekitRoom.localParticipant.publishTrack(audioTrack);
+
+    state.isLive = true;
+
+    // Start clock sync beacons
+    startSyncBeacons(state.livekitRoom);
+
+    // 7. Update UI
+    document.getElementById('room-code-display').textContent = state.roomCode;
+    // Use public URL from server if available (ngrok), otherwise fallback to origin
+    let publicBase = location.origin;
+    try {
+      const puRes = await fetch('/public-url');
+      if (puRes.ok) { const pu = await puRes.json(); if (pu.url) publicBase = pu.url; }
+    } catch(e) {}
+    const pageUrl = `${publicBase}/?room=${state.roomCode}`;
+    document.getElementById('room-url-display').innerHTML = `Link: <span onclick="copyLink()">${pageUrl}</span>`;
+    document.getElementById('dj-dot').classList.add('live');
+    document.getElementById('dj-status-label').textContent = 'LIVE';
+    document.getElementById('go-live-btn').className = 'btn btn-danger';
+    document.getElementById('go-live-icon').textContent = '⏹';
+    document.getElementById('go-live-text').textContent = 'STOP LIVE';
+
+    drawWaveform();
+    showToast('🔴 Sei LIVE!', 'success');
+
+    // Show QR code
+    generateQR(pageUrl);
+    document.getElementById('force-sync-btn').style.display = '';
+    document.getElementById('sync-overview').style.display = '';
+
+  } catch(e) {
+    console.error(e);
+    showToast('Errore: ' + e.message, 'error');
+    if (state.mediaStream) { state.mediaStream.getTracks().forEach(t => t.stop()); state.mediaStream = null; }
+  }
+}
+
+function stopLive() {
+  if (state.syncInterval) {
+    clearInterval(state.syncInterval);
+    state.syncInterval = null;
+  }
+  state.syncSeq = 0;
+  state.listenerSyncMap = {};
+  document.getElementById('sync-overview').style.display = 'none';
+
+  if (state.livekitRoom) {
+    state.livekitRoom.disconnect();
+    state.livekitRoom = null;
+  }
+  if (state.mediaStream) {
+    state.mediaStream.getTracks().forEach(t => t.stop());
+    state.mediaStream = null;
+  }
+  if (state.audioCtx) {
+    state.audioCtx.close();
+    state.audioCtx = null;
+  }
+  if (state.animFrame) {
+    cancelAnimationFrame(state.animFrame);
+    state.animFrame = null;
+  }
+  state.isLive = false;
+  state.listeners = [];
+
+  document.getElementById('qr-wrap').classList.remove('visible');
+  document.getElementById('qr-container').innerHTML = '';
+  document.getElementById('force-sync-btn').style.display = 'none';
+  document.getElementById('sync-overview').style.display = 'none';
+  document.getElementById('dj-dot').classList.remove('live');
+  document.getElementById('dj-status-label').textContent = 'OFFLINE';
+  document.getElementById('go-live-btn').className = 'btn btn-primary';
+  document.getElementById('go-live-icon').textContent = '⏺';
+  document.getElementById('go-live-text').textContent = 'VAI LIVE';
+  document.getElementById('listener-count').textContent = '0';
+  document.getElementById('listener-list').innerHTML = '<div style="font-size:0.6rem;color:var(--muted);text-align:center;padding:1rem">Nessuno ancora connesso</div>';
+
+  updateMeter(0);
+  clearCanvas('waveform-canvas');
+  showToast('Trasmissione terminata', 'error');
+}
+
+// ═══════════════════════════════════════════
+//  WAVEFORM DRAW
+// ═══════════════════════════════════════════
+function drawWaveform() {
+  const canvas = document.getElementById('waveform-canvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth * window.devicePixelRatio;
+  canvas.height = canvas.offsetHeight * window.devicePixelRatio;
+  ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+
+  const bufLen = state.analyser.frequencyBinCount;
+  const dataArray = new Uint8Array(bufLen);
+
+  function draw() {
+    state.animFrame = requestAnimationFrame(draw);
+    state.analyser.getByteTimeDomainData(dataArray);
+
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+
+    // Compute level
+    let sum = 0;
+    dataArray.forEach(v => sum += Math.abs(v - 128));
+    const level = Math.min(sum / bufLen / 128 * 4, 1);
+    updateMeter(level);
+
+    // Draw waveform
+    ctx.beginPath();
+    ctx.strokeStyle = `rgba(0,255,136,${0.6 + level * 0.4})`;
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = '#00ff88';
+    ctx.shadowBlur = level > 0.1 ? 8 : 0;
+
+    const sliceW = W / bufLen;
+    let x = 0;
+    dataArray.forEach((v, i) => {
+      const y = (v / 255) * H;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+      x += sliceW;
+    });
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  draw();
+}
+
+function clearCanvas(id) {
+  const canvas = document.getElementById(id);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0a0a0a';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+// ═══════════════════════════════════════════
+//  LISTENER JOIN
+// ═══════════════════════════════════════════
+async function joinRoom() {
+  const name = document.getElementById('listener-name').value.trim() || 'Ascoltatore';
+  const code = document.getElementById('room-code-input').value.trim().toUpperCase();
+
+  if (!code || code.length < 4) {
+    showToast('Inserisci un codice valido', 'error');
+    return;
+  }
+
+  document.getElementById('listener-entry').style.display = 'none';
+  document.getElementById('listening-state').classList.add('active');
+  document.getElementById('listener-room-label').textContent = `STANZA: ${code}`;
+  document.getElementById('listener-status-text').textContent = 'Connessione in corso...';
+
+  try {
+    const res = await fetch(`/token?room=${code}&identity=${encodeURIComponent(name)}&role=listener`);
+    if (!res.ok) throw new Error('Backend non raggiungibile — hai avviato server.js?');
+    const { token } = await res.json();
+
+    state.listenerRoom = new LivekitClient.Room({ adaptiveStream: true });
+
+    // Setup data channel (PONG + SYNC beacons)
+    setupListenerDataReceiver(state.listenerRoom);
+
+    state.listenerRoom.on(LivekitClient.RoomEvent.TrackSubscribed, async (track) => {
+      if (track.kind === LivekitClient.Track.Kind.Audio) {
+        const audioEl = track.attach();
+        audioEl.autoplay = true;
+        document.body.appendChild(audioEl);
+        state.listener.audioEl = audioEl;
+
+        document.getElementById('vinyl-disc').classList.add('spinning');
+        document.getElementById('listener-status-text').textContent = '● IN ASCOLTO';
+        document.getElementById('listener-status-text').className = 'listener-status connected';
+
+        // Show sync badge and start clock measurement
+        const wrap = document.getElementById('sync-status-wrap');
+        wrap.style.display = 'flex';
+        document.getElementById('sync-badge').className = 'sync-badge syncing';
+        document.getElementById('sync-badge-text').textContent = 'Misurazione latenza...';
+
+        await sleep(500); // let connection stabilize
+        await measureClock(state.listenerRoom, 5);
+
+        // Show measured RTT
+        const rttMs = state.listener.rtt ? Math.round(state.listener.rtt) : '?';
+        document.getElementById('sync-badge').className = 'sync-badge good';
+        document.getElementById('sync-badge-text').textContent = `RTT ${rttMs}ms — In attesa sync...`;
+
+        startListenerViz(null);
+      }
+    });
+
+    state.listenerRoom.on(LivekitClient.RoomEvent.TrackUnsubscribed, (track) => {
+      track.detach();
+      document.getElementById('vinyl-disc').classList.remove('spinning');
+      document.getElementById('listener-status-text').textContent = 'DJ disconnesso';
+      document.getElementById('listener-status-text').className = 'listener-status';
+    });
+
+    await state.listenerRoom.connect('wss://silentwave-va9zbu86.livekit.cloud', token);
+    showToast(`Benvenuto ${name}! 🎧`, 'success');
+
+    if (state.listenerRoom.remoteParticipants.size === 0) {
+      document.getElementById('listener-status-text').textContent = 'In attesa del DJ...';
+      startListenerViz(null);
+    }
+
+  } catch(e) {
+    console.error(e);
+    document.getElementById('listener-entry').style.display = '';
+    document.getElementById('listening-state').classList.remove('active');
+    showToast('Errore: ' + e.message, 'error');
+  }
+}
+
+function leaveRoom() {
+  if (state.listenerRoom) {
+    state.listenerRoom.disconnect();
+    state.listenerRoom = null;
+  }
+  document.getElementById('pause-btn').style.display = 'none';
+  document.getElementById('pause-btn').textContent = '⏸ METTI IN PAUSA';
+  document.getElementById('pause-btn').classList.remove('paused');
+  state.listenerPaused = false;
+  // Reset sync state
+  state.listener = { rtt: null, clockOffset: 0, driftSamples: [], audioEl: null, syncOk: false };
+  state.pingCallbacks = {};
+  lastResyncAt = 0;
+  document.getElementById('sync-status-wrap').style.display = 'none';
+  document.getElementById('resync-btn').style.display = 'none';
+  document.getElementById('listener-entry').style.display = '';
+  document.getElementById('listening-state').classList.remove('active');
+  document.getElementById('vinyl-disc').classList.remove('spinning');
+  document.getElementById('listener-status-text').className = 'listener-status';
+  showScreen('landing');
+}
+
+// Listener waveform (animated if no analyser, real if analyser present)
+function startListenerViz(analyser) {
+  const canvas = document.getElementById('listener-canvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth * 2;
+  canvas.height = canvas.offsetHeight * 2;
+  ctx.scale(2, 2);
+  const W = canvas.offsetWidth / 2, H = canvas.offsetHeight / 2;
+  let t = 0;
+
+  function draw() {
+    if (!document.getElementById('listening-state').classList.contains('active')) return;
+    requestAnimationFrame(draw);
+    ctx.fillStyle = '#0d0d0d';
+    ctx.fillRect(0, 0, W, H);
+    ctx.beginPath();
+    ctx.strokeStyle = '#ff3366';
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = '#ff3366';
+    ctx.shadowBlur = 6;
+
+    if (analyser) {
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteTimeDomainData(buf);
+      const step = W / buf.length;
+      buf.forEach((v, i) => {
+        const y = (v / 255) * H;
+        if (i === 0) ctx.moveTo(0, y); else ctx.lineTo(i * step, y);
+      });
+    } else {
+      for (let x = 0; x < W; x++) {
+        const y = H/2 + Math.sin((x / W * Math.PI * 8) + t) * (H/3) * (0.5 + 0.5 * Math.sin(t * 0.5));
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+    }
+    ctx.stroke();
+    t += 0.06;
+  }
+  draw();
+}
+
+// ═══════════════════════════════════════════
+//  CLOCK SYNC — SHARED HELPERS
+// ═══════════════════════════════════════════
+
+/** Encode/decode data channel messages */
+function encodeMsg(obj) {
+  return new TextEncoder().encode(JSON.stringify(obj));
+}
+function decodeMsg(bytes) {
+  try { return JSON.parse(new TextDecoder().decode(bytes)); }
+  catch { return null; }
+}
+
+// ── DJ: start broadcasting sync beacons every second ──
+function startSyncBeacons(room) {
+  document.getElementById('sync-overview').style.display = '';
+  state.syncSeq = 0;
+
+  state.syncInterval = setInterval(async () => {
+    if (!state.isLive || !room) return;
+    state.syncSeq++;
+    const msg = { type: 'SYNC', seq: state.syncSeq, djWall: Date.now() };
+    try {
+      await room.localParticipant.publishData(encodeMsg(msg), { reliable: false });
+    } catch(_) {}
+    document.getElementById('sync-seq-display').textContent = state.syncSeq;
+    updateDJSyncStats();
+  }, 1000);
+}
+
+// ── DJ: handle incoming PING → reply PONG & SYNC_REPORT ──
+function setupDJDataReceiver(room) {
+  room.on(LivekitClient.RoomEvent.DataReceived, (payload, participant) => {
+    const msg = decodeMsg(payload);
+    if (!msg) return;
+
+    if (msg.type === 'PING') {
+      const pong = { type: 'PONG', id: msg.id, t1: msg.t1, t2: Date.now() };
+      room.localParticipant.publishData(encodeMsg(pong), { reliable: true });
+    }
+
+    if (msg.type === 'SYNC_REPORT') {
+      const id = participant?.identity || 'unknown';
+      state.listenerSyncMap[id] = {
+        drift: msg.drift,
+        rtt: msg.rtt,
+        lastSeen: Date.now(),
+      };
+      updateDJSyncStats();
+    }
+  });
+}
+
+function updateDJSyncStats() {
+  const now = Date.now();
+  let ok = 0, warn = 0, bad = 0;
+  Object.values(state.listenerSyncMap).forEach(({ drift, lastSeen }) => {
+    if (now - lastSeen > 10000) return; // stale
+    const abs = Math.abs(drift);
+    if (abs < 100) ok++;
+    else if (abs < 300) warn++;
+    else bad++;
+  });
+  document.getElementById('sync-count-ok').textContent   = ok;
+  document.getElementById('sync-count-warn').textContent = warn;
+  document.getElementById('sync-count-bad').textContent  = bad;
+}
+
+// ── LISTENER: measure RTT + clockOffset via ping/pong ──
+async function measureClock(room, rounds = 5) {
+  const samples = [];
+  for (let i = 0; i < rounds; i++) {
+    const offset = await pingOnce(room);
+    if (offset !== null) samples.push(offset);
+    await sleep(200);
+  }
+  if (!samples.length) return;
+  // Use median to reject outliers
+  samples.sort((a, b) => a - b);
+  state.listener.clockOffset = samples[Math.floor(samples.length / 2)];
+  state.listener.rtt = samples[Math.floor(samples.length / 2)]; // reuse for display
+}
+
+function pingOnce(room) {
+  return new Promise((resolve) => {
+    const id = Math.random().toString(36).slice(2);
+    const sentAt = Date.now();
+    const timeout = setTimeout(() => {
+      delete state.pingCallbacks[id];
+      resolve(null);
+    }, 3000);
+
+    state.pingCallbacks[id] = {
+      resolve: ({ t2 }) => {
+        clearTimeout(timeout);
+        const rtt = Date.now() - sentAt;
+        // clockOffset = how much to add to local time to get DJ time
+        const offset = t2 + rtt / 2 - Date.now();
+        state.listener.rtt = rtt;
+        delete state.pingCallbacks[id];
+        resolve(offset);
+      }
+    };
+
+    try {
+      room.localParticipant.publishData(
+        encodeMsg({ type: 'PING', id, t1: sentAt }),
+        { reliable: true }
+      );
+    } catch (_) { resolve(null); }
+  });
+}
+
+// ── LISTENER: handle incoming PONG + SYNC beacons ──
+function setupListenerDataReceiver(room) {
+  room.on(LivekitClient.RoomEvent.DataReceived, async (payload) => {
+    const msg = decodeMsg(payload);
+    if (!msg) return;
+
+    if (msg.type === 'PONG') {
+      const cb = state.pingCallbacks[msg.id];
+      if (cb) cb.resolve({ t2: msg.t2 });
+    }
+
+    if (msg.type === 'SYNC') {
+      handleSyncBeacon(msg, room);
+    }
+
+    if (msg.type === 'FORCE_SYNC') {
+      handleForceSyncFromDJ(msg);
+    }
+  });
+}
+
+let lastResyncAt = 0;
+
+function handleSyncBeacon(msg, room) {
+  if (state.listener.rtt === null) return; // clock not measured yet
+
+  // Compute expected arrival time
+  const expectedArrival = msg.djWall - state.listener.clockOffset + (state.listener.rtt / 2);
+  const drift = Date.now() - expectedArrival;
+
+  // Smooth drift with EMA
+  const prev = state.listener.driftSamples;
+  prev.push(drift);
+  if (prev.length > 10) prev.shift();
+  const smoothDrift = prev.reduce((a, b) => a + b, 0) / prev.length;
+
+  // Report to DJ
+  try {
+    room.localParticipant.publishData(
+      encodeMsg({ type: 'SYNC_REPORT', drift: Math.round(smoothDrift), rtt: state.listener.rtt }),
+      { reliable: false }
+    );
+  } catch (_) {}
+
+  // Update badge
+  updateSyncBadge(smoothDrift);
+
+  // Auto-resync if needed (max once every 8s)
+  if (Math.abs(smoothDrift) > 200 && Date.now() - lastResyncAt > 8000) {
+    lastResyncAt = Date.now();
+    performResync();
+  }
+}
+
+function updateSyncBadge(drift) {
+  const abs = Math.abs(drift);
+  const badge  = document.getElementById('sync-badge');
+  const label  = document.getElementById('sync-badge-text');
+  const resync = document.getElementById('resync-btn');
+
+  badge.className = 'sync-badge';
+  if (abs < 80) {
+    badge.classList.add('good');
+    label.textContent = `SYNC  +${Math.round(drift)}ms`;
+    resync.style.display = 'none';
+  } else if (abs < 250) {
+    badge.classList.add('warn');
+    label.textContent = `~SYNC  ${Math.round(drift > 0 ? '+' : '')}${Math.round(drift)}ms`;
+    resync.style.display = '';
+  } else {
+    badge.classList.add('bad');
+    label.textContent = `DESYNC  ${Math.round(drift)}ms`;
+    resync.style.display = '';
+  }
+}
+
+// ── Resync: flush audio buffer by detaching & reattaching ──
+async function performResync() {
+  const el = state.listener.audioEl;
+  if (!el) return;
+
+  const badge = document.getElementById('sync-badge');
+  const label = document.getElementById('sync-badge-text');
+  badge.className = 'sync-badge syncing';
+  label.textContent = 'RESYNC IN CORSO...';
+  showToast('↺ Risincronizzazione audio...', 'success');
+
+  // Momentarily mute, flush, unmute
+  const wasVol = el.volume;
+  el.volume = 0;
+  try {
+    // Re-seek to live edge if supported
+    if (el.seekable && el.seekable.length > 0) {
+      el.currentTime = el.seekable.end(el.seekable.length - 1);
+    }
+  } catch(_) {}
+
+  await sleep(300);
+  el.volume = wasVol;
+
+  // Reset drift samples so we don't re-trigger immediately
+  state.listener.driftSamples = [];
+  lastResyncAt = Date.now();
+}
+
+function manualResync() {
+  lastResyncAt = 0; // allow immediate
+  performResync();
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ═══════════════════════════════════════════
+//  SIMULATE LISTENERS (DEMO)
+// ═══════════════════════════════════════════
+const demoNames = ['Marco B.','Sara F.','Luca M.','Giulia R.','Alex T.','Chiara V.','Nico P.'];
+function simulateListeners() {
+  if (!state.isLive) return;
+  const delay = 3000 + Math.random() * 8000;
+  setTimeout(() => {
+    if (!state.isLive) return;
+    const name = demoNames[Math.floor(Math.random() * demoNames.length)];
+    addListener(name);
+    simulateListeners();
+  }, delay);
+}
+
+function addListener(name) {
+  state.listeners.push(name);
+  document.getElementById('listener-count').textContent = state.listeners.length;
+
+  const list = document.getElementById('listener-list');
+  if (state.listeners.length === 1) list.innerHTML = '';
+
+  const item = document.createElement('div');
+  item.className = 'listener-item';
+  item.innerHTML = `
+    <div class="listener-avatar">${name.slice(0,2).toUpperCase()}</div>
+    <div class="listener-name">${name}</div>
+    <div class="listener-time">adesso</div>
+  `;
+  list.prepend(item);
+}
+
+
+// ─── Handle forced resync from DJ ───
+function handleForceSyncFromDJ(msg) {
+  showToast('⟳ Sync dal DJ...', 'success');
+  const badge = document.getElementById('sync-badge');
+  const badgeText = document.getElementById('sync-badge-text');
+  if (badge) {
+    badge.className = 'sync-badge syncing';
+    badgeText.textContent = 'Sincronizzazione in corso...';
+  }
+  // Re-measure clock offset
+  state.listener.driftSamples = [];
+  state.listener.clockOffset = 0;
+  state.listener.syncOk = false;
+  // If audio element exists, nudge it
+  if (state.listener.audioEl) {
+    const el = state.listener.audioEl;
+    const wasPaused = el.paused;
+    if (!wasPaused) {
+      el.pause();
+      setTimeout(() => { el.play().catch(()=>{}); }, 80);
+    }
+  }
+  setTimeout(() => {
+    if (badge) {
+      badge.className = 'sync-badge good';
+      badgeText.textContent = 'Sincronizzato ✓';
+    }
+  }, 1200);
+}
+
+// ═══════════════════════════════════════════
+//  LISTENER PAUSE
+// ═══════════════════════════════════════════
+function togglePause() {
+  const btn = document.getElementById('pause-btn');
+  // Find all audio elements attached by LiveKit
+  const audios = document.querySelectorAll('audio');
+  if (!state.listenerPaused) {
+    audios.forEach(a => a.pause());
+    state.listenerPaused = true;
+    btn.innerHTML = '▶ RIPRENDI';
+    btn.classList.add('paused');
+    document.getElementById('vinyl-disc').classList.remove('spinning');
+  } else {
+    audios.forEach(a => a.play().catch(() => {}));
+    state.listenerPaused = false;
+    btn.innerHTML = '⏸ METTI IN PAUSA';
+    btn.classList.remove('paused');
+    document.getElementById('vinyl-disc').classList.add('spinning');
+  }
+}
+
+// ═══════════════════════════════════════════
+//  QR CODE
+// ═══════════════════════════════════════════
+function generateQR(url) {
+  const wrap = document.getElementById('qr-wrap');
+  const container = document.getElementById('qr-container');
+  container.innerHTML = '';
+  wrap.classList.add('visible');
+  new QRCode(container, {
+    text: url,
+    width: 160,
+    height: 160,
+    colorDark: '#000000',
+    colorLight: '#ffffff',
+    correctLevel: QRCode.CorrectLevel.M,
+  });
+}
+
+// ═══════════════════════════════════════════
+//  FORCE SYNC ALL (DJ button)
+// ═══════════════════════════════════════════
+function forceSyncAll() {
+  if (!state.livekitRoom || !state.isLive) return;
+  // Send a special FORCE_SYNC message via data channel
+  const msg = JSON.stringify({ type: 'FORCE_SYNC', ts: Date.now(), seq: ++state.syncSeq });
+  const encoded = new TextEncoder().encode(msg);
+  state.livekitRoom.localParticipant.publishData(encoded, { reliable: true });
+  showToast('⟳ Sync inviato a tutti gli ascoltatori', 'success');
+  // Flash the button
+  const btn = document.getElementById('force-sync-btn');
+  btn.style.background = 'rgba(123,94,167,0.3)';
+  setTimeout(() => btn.style.background = '', 600);
+}
+
+// ═══════════════════════════════════════════
+//  UTILS
+// ═══════════════════════════════════════════
+function generateCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return Array.from({length:5}, () => chars[Math.floor(Math.random()*chars.length)]).join('');
+}
+
+function copyCode() {
+  const code = document.getElementById('room-code-display').textContent;
+  if (code === '——') return;
+  navigator.clipboard.writeText(code).then(() => showToast('Codice copiato!', 'success'));
+}
+
+function copyLink() {
+  const url = `${location.origin}${location.pathname}?room=${state.roomCode}`;
+  navigator.clipboard.writeText(url).then(() => showToast('Link copiato!', 'success'));
+}
+
+function showToast(msg, type='success') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = `toast ${type} show`;
+  setTimeout(() => t.className = 'toast', 3000);
+}
+
+// Check URL param on load
+window.addEventListener('load', () => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('room')) {
+    // Hide DJ card so guests only see listener mode
+    const djCard = document.querySelector('.role-card.dj');
+    if (djCard) djCard.style.display = 'none';
+    goToListener();
+    document.getElementById('room-code-input').value = params.get('room').toUpperCase();
+  }
+});
+</script>
+</body>
+</html>

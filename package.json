@@ -1,0 +1,15 @@
+{
+  "name": "silentwave",
+  "version": "1.0.0",
+  "description": "Silent disco app",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "livekit-server-sdk": "^2.6.0"
+  }
+}
