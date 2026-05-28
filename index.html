@@ -545,6 +545,18 @@
     color: var(--muted);
     margin-left: auto;
   }
+  .kick-btn {
+    background: none;
+    border: none;
+    color: transparent;
+    font-size: 0.8rem;
+    cursor: pointer;
+    padding: 0 0.2rem;
+    line-height: 1;
+    transition: color 0.15s;
+    flex-shrink: 0;
+  }
+  .listener-item:hover .kick-btn { color: var(--accent2); }
 
   /* ─── AUDIO SOURCE INFO ─── */
   .source-info {
@@ -1290,11 +1302,12 @@ async function startLive() {
 
     // Room events
     state.livekitRoom.on(LivekitClient.RoomEvent.ParticipantConnected, (p) => {
-      addListener(p.identity.split('-')[0]);
+      const name = p.identity.split('-').slice(0, -1).join('-') || p.identity;
+      addListener(name, p.identity);
     });
     state.livekitRoom.on(LivekitClient.RoomEvent.ParticipantDisconnected, (p) => {
-      state.listeners = state.listeners.filter(n => n !== p.identity.split('-')[0]);
-      document.getElementById('listener-count').textContent = state.listeners.length;
+      const identity = p.identity;
+      removeListenerFromUI(identity);
     });
 
     await state.livekitRoom.connect('wss://silentwave-va9zbu86.livekit.cloud', token);
@@ -1392,6 +1405,7 @@ function stopLive() {
   document.getElementById('go-live-btn').className = 'btn btn-primary';
   document.getElementById('go-live-icon').textContent = '⏺';
   document.getElementById('go-live-text').textContent = 'VAI LIVE';
+  state.listeners = [];
   document.getElementById('listener-count').textContent = '0';
   document.getElementById('listener-list').innerHTML = '<div style="font-size:0.6rem;color:var(--muted);text-align:center;padding:1rem">Nessuno ancora connesso</div>';
 
@@ -1612,14 +1626,23 @@ function decodeMsg(bytes) {
 }
 
 // ── DJ: start broadcasting sync beacons every second ──
+// We broadcast djWall (absolute ms) + sessionMs (ms since go-live)
+// Listeners use sessionMs as shared reference to align their buffers
 function startSyncBeacons(room) {
   document.getElementById('sync-overview').style.display = '';
   state.syncSeq = 0;
+  state.sessionStart = Date.now(); // fixed reference point
 
   state.syncInterval = setInterval(async () => {
     if (!state.isLive || !room) return;
     state.syncSeq++;
-    const msg = { type: 'SYNC', seq: state.syncSeq, djWall: Date.now() };
+    const now = Date.now();
+    const msg = {
+      type: 'SYNC',
+      seq: state.syncSeq,
+      djWall: now,
+      sessionMs: now - state.sessionStart, // monotonic session clock
+    };
     try {
       await room.localParticipant.publishData(encodeMsg(msg), { reliable: false });
     } catch(_) {}
@@ -1729,37 +1752,77 @@ function setupListenerDataReceiver(room) {
     if (msg.type === 'FORCE_SYNC') {
       handleForceSyncFromDJ(msg);
     }
+
+    if (msg.type === 'KICK') {
+      // Check if this kick is for us
+      if (!msg.target || msg.target === state.listenerRoom?.localParticipant?.identity) {
+        showToast('Sei stato rimosso dal DJ', 'error');
+        setTimeout(() => leaveRoom(), 1500);
+      }
+    }
   });
 }
 
 let lastResyncAt = 0;
 
 function handleSyncBeacon(msg, room) {
-  if (state.listener.rtt === null) return; // clock not measured yet
+  if (state.listener.rtt === null) return;
 
-  // Compute expected arrival time
+  const now = Date.now();
+
+  // ── New approach: all listeners sync to sessionMs ──
+  // Each listener computes what sessionMs SHOULD be right now,
+  // given the DJ's clock offset and transmission delay.
+  if (msg.sessionMs !== undefined) {
+    const transmitDelay = state.listener.rtt / 2;
+    const expectedSessionMs = msg.sessionMs + transmitDelay;
+
+    // Store first received sessionMs as our reference
+    if (!state.listener.sessionRef) {
+      state.listener.sessionRef = {
+        localTime: now,
+        sessionMs: expectedSessionMs,
+      };
+    }
+
+    // How far off are we from the shared session clock?
+    const elapsedLocal = now - state.listener.sessionRef.localTime;
+    const expectedElapsed = expectedSessionMs - state.listener.sessionRef.sessionMs;
+    const drift = elapsedLocal - expectedElapsed;
+
+    // Smooth drift
+    const prev = state.listener.driftSamples;
+    prev.push(drift);
+    if (prev.length > 10) prev.shift();
+    const smoothDrift = prev.reduce((a, b) => a + b, 0) / prev.length;
+
+    // Report to DJ
+    try {
+      room.localParticipant.publishData(
+        encodeMsg({ type: 'SYNC_REPORT', drift: Math.round(smoothDrift), rtt: state.listener.rtt }),
+        { reliable: false }
+      );
+    } catch (_) {}
+
+    updateSyncBadge(smoothDrift);
+
+    // Auto-resync only if drift is large and stable (not just a spike)
+    if (Math.abs(smoothDrift) > 300 && prev.length >= 5 && Date.now() - lastResyncAt > 10000) {
+      lastResyncAt = Date.now();
+      performResync();
+    }
+    return;
+  }
+
+  // ── Fallback: old drift method ──
   const expectedArrival = msg.djWall - state.listener.clockOffset + (state.listener.rtt / 2);
-  const drift = Date.now() - expectedArrival;
-
-  // Smooth drift with EMA
+  const drift = now - expectedArrival;
   const prev = state.listener.driftSamples;
   prev.push(drift);
   if (prev.length > 10) prev.shift();
   const smoothDrift = prev.reduce((a, b) => a + b, 0) / prev.length;
-
-  // Report to DJ
-  try {
-    room.localParticipant.publishData(
-      encodeMsg({ type: 'SYNC_REPORT', drift: Math.round(smoothDrift), rtt: state.listener.rtt }),
-      { reliable: false }
-    );
-  } catch (_) {}
-
-  // Update badge
   updateSyncBadge(smoothDrift);
-
-  // Auto-resync if needed (max once every 8s)
-  if (Math.abs(smoothDrift) > 200 && Date.now() - lastResyncAt > 8000) {
+  if (Math.abs(smoothDrift) > 300 && Date.now() - lastResyncAt > 10000) {
     lastResyncAt = Date.now();
     performResync();
   }
@@ -1838,21 +1901,49 @@ function simulateListeners() {
   }, delay);
 }
 
-function addListener(name) {
-  state.listeners.push(name);
-  document.getElementById('listener-count').textContent = state.listeners.length;
+function addListener(name, identity) {
+  // identity is the full LiveKit identity (name-timestamp)
+  state.listeners.push({ name, identity });
+  updateListenerCount();
 
   const list = document.getElementById('listener-list');
   if (state.listeners.length === 1) list.innerHTML = '';
 
   const item = document.createElement('div');
   item.className = 'listener-item';
+  item.dataset.identity = identity;
   item.innerHTML = `
     <div class="listener-avatar">${name.slice(0,2).toUpperCase()}</div>
     <div class="listener-name">${name}</div>
     <div class="listener-time">adesso</div>
+    <button class="kick-btn" onclick="kickListener('${identity}')" title="Rimuovi">✕</button>
   `;
   list.prepend(item);
+}
+
+function removeListenerFromUI(identity) {
+  state.listeners = state.listeners.filter(l => l.identity !== identity);
+  updateListenerCount();
+  const item = document.querySelector(`.listener-item[data-identity="${identity}"]`);
+  if (item) item.remove();
+  if (state.listeners.length === 0) {
+    document.getElementById('listener-list').innerHTML = '<div style="font-size:0.6rem;color:var(--muted);text-align:center;padding:1rem">Nessuno ancora connesso</div>';
+  }
+}
+
+function updateListenerCount() {
+  document.getElementById('listener-count').textContent = state.listeners.length;
+}
+
+async function kickListener(identity) {
+  if (!state.livekitRoom) return;
+  // Send a KICK message via data channel to that participant
+  const msg = encodeMsg({ type: 'KICK', target: identity });
+  try {
+    await state.livekitRoom.localParticipant.publishData(msg, { reliable: true });
+    showToast('Ascoltatore rimosso', 'error');
+  } catch(e) {}
+  removeListenerFromUI(identity);
 }
 
 
@@ -1869,6 +1960,7 @@ function handleForceSyncFromDJ(msg) {
   state.listener.driftSamples = [];
   state.listener.clockOffset = 0;
   state.listener.syncOk = false;
+  state.listener.sessionRef = null;
   // If audio element exists, nudge it
   if (state.listener.audioEl) {
     const el = state.listener.audioEl;
