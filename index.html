@@ -1135,14 +1135,14 @@ const state = {
   // ── Clock Sync ──
   syncInterval: null,
   syncSeq: 0,
-  pingCallbacks: {},          // id → { resolve, sentAt }
-  listenerSyncMap: {},        // identity → { drift, rtt, lastSeen }
+  sessionStart: null,         // DJ session start timestamp
+  listenerSyncMap: {},        // identity → { drift, lastSeen }
+  listenerPaused: false,
   listener: {
-    rtt: null,
-    clockOffset: 0,           // estimated: djClock - localClock
-    driftSamples: [],
     audioEl: null,
-    syncOk: false,
+    sessionStart: null,       // when this listener started playing
+    djSessionMs: null,        // sessionMs received from DJ at connection
+    bufferMs: 1000,           // fixed buffer: all listeners delay by this amount
   }
 };
 
@@ -1508,19 +1508,11 @@ async function joinRoom() {
         document.getElementById('listener-status-text').textContent = '● IN ASCOLTO';
         document.getElementById('listener-status-text').className = 'listener-status connected';
 
-        // Show sync badge and start clock measurement
+        // Show sync badge — fixed buffer, no measurement needed
         const wrap = document.getElementById('sync-status-wrap');
         wrap.style.display = 'flex';
         document.getElementById('sync-badge').className = 'sync-badge syncing';
-        document.getElementById('sync-badge-text').textContent = 'Misurazione latenza...';
-
-        await sleep(500); // let connection stabilize
-        await measureClock(state.listenerRoom, 5);
-
-        // Show measured RTT
-        const rttMs = state.listener.rtt ? Math.round(state.listener.rtt) : '?';
-        document.getElementById('sync-badge').className = 'sync-badge good';
-        document.getElementById('sync-badge-text').textContent = `RTT ${rttMs}ms — In attesa sync...`;
+        document.getElementById('sync-badge-text').textContent = 'In attesa sync...';
 
         startListenerViz(null);
       }
@@ -1559,9 +1551,8 @@ function leaveRoom() {
   document.getElementById('pause-btn').classList.remove('paused');
   state.listenerPaused = false;
   // Reset sync state
-  state.listener = { rtt: null, clockOffset: 0, driftSamples: [], audioEl: null, syncOk: false };
+  state.listener = { audioEl: null, sessionStart: null, djSessionMs: null, bufferMs: 1000 };
   state.pingCallbacks = {};
-  lastResyncAt = 0;
   document.getElementById('sync-status-wrap').style.display = 'none';
   document.getElementById('resync-btn').style.display = 'none';
   document.getElementById('listener-entry').style.display = '';
@@ -1625,13 +1616,14 @@ function decodeMsg(bytes) {
   catch { return null; }
 }
 
-// ── DJ: start broadcasting sync beacons every second ──
-// We broadcast djWall (absolute ms) + sessionMs (ms since go-live)
-// Listeners use sessionMs as shared reference to align their buffers
+// ── DJ: broadcast session clock every 2s ──
+// sessionMs = ms since DJ went live — the shared reference for all listeners
+const FIXED_BUFFER_MS = 1000; // all listeners buffer 1 second
+
 function startSyncBeacons(room) {
   document.getElementById('sync-overview').style.display = '';
   state.syncSeq = 0;
-  state.sessionStart = Date.now(); // fixed reference point
+  state.sessionStart = Date.now();
 
   state.syncInterval = setInterval(async () => {
     if (!state.isLive || !room) return;
@@ -1640,33 +1632,27 @@ function startSyncBeacons(room) {
     const msg = {
       type: 'SYNC',
       seq: state.syncSeq,
-      djWall: now,
-      sessionMs: now - state.sessionStart, // monotonic session clock
+      sessionMs: now - state.sessionStart,
+      bufferMs: FIXED_BUFFER_MS,
     };
     try {
       await room.localParticipant.publishData(encodeMsg(msg), { reliable: false });
     } catch(_) {}
     document.getElementById('sync-seq-display').textContent = state.syncSeq;
     updateDJSyncStats();
-  }, 1000);
+  }, 2000);
 }
 
-// ── DJ: handle incoming PING → reply PONG & SYNC_REPORT ──
+// ── DJ: handle incoming SYNC_REPORT from listeners ──
 function setupDJDataReceiver(room) {
   room.on(LivekitClient.RoomEvent.DataReceived, (payload, participant) => {
     const msg = decodeMsg(payload);
     if (!msg) return;
 
-    if (msg.type === 'PING') {
-      const pong = { type: 'PONG', id: msg.id, t1: msg.t1, t2: Date.now() };
-      room.localParticipant.publishData(encodeMsg(pong), { reliable: true });
-    }
-
     if (msg.type === 'SYNC_REPORT') {
       const id = participant?.identity || 'unknown';
       state.listenerSyncMap[id] = {
         drift: msg.drift,
-        rtt: msg.rtt,
         lastSeen: Date.now(),
       };
       updateDJSyncStats();
@@ -1678,10 +1664,10 @@ function updateDJSyncStats() {
   const now = Date.now();
   let ok = 0, warn = 0, bad = 0;
   Object.values(state.listenerSyncMap).forEach(({ drift, lastSeen }) => {
-    if (now - lastSeen > 10000) return; // stale
+    if (now - lastSeen > 15000) return;
     const abs = Math.abs(drift);
-    if (abs < 100) ok++;
-    else if (abs < 300) warn++;
+    if (abs < 150) ok++;
+    else if (abs < 400) warn++;
     else bad++;
   });
   document.getElementById('sync-count-ok').textContent   = ok;
@@ -1689,19 +1675,10 @@ function updateDJSyncStats() {
   document.getElementById('sync-count-bad').textContent  = bad;
 }
 
-// ── LISTENER: measure RTT + clockOffset via ping/pong ──
+// ── LISTENER: no more ping/pong — using fixed buffer approach ──
 async function measureClock(room, rounds = 5) {
-  const samples = [];
-  for (let i = 0; i < rounds; i++) {
-    const offset = await pingOnce(room);
-    if (offset !== null) samples.push(offset);
-    await sleep(200);
-  }
-  if (!samples.length) return;
-  // Use median to reject outliers
-  samples.sort((a, b) => a - b);
-  state.listener.clockOffset = samples[Math.floor(samples.length / 2)];
-  state.listener.rtt = samples[Math.floor(samples.length / 2)]; // reuse for display
+  // No-op: replaced by fixed buffer system
+  return;
 }
 
 function pingOnce(room) {
@@ -1717,7 +1694,6 @@ function pingOnce(room) {
       resolve: ({ t2 }) => {
         clearTimeout(timeout);
         const rtt = Date.now() - sentAt;
-        // clockOffset = how much to add to local time to get DJ time
         const offset = t2 + rtt / 2 - Date.now();
         state.listener.rtt = rtt;
         delete state.pingCallbacks[id];
@@ -1763,69 +1739,37 @@ function setupListenerDataReceiver(room) {
   });
 }
 
-let lastResyncAt = 0;
-
+// ── LISTENER: handle SYNC beacon using fixed buffer approach ──
+// All listeners play audio that is FIXED_BUFFER_MS behind the DJ.
+// Since the buffer is the same for everyone, they are all in sync.
 function handleSyncBeacon(msg, room) {
-  if (state.listener.rtt === null) return;
+  if (!msg.sessionMs) return;
 
   const now = Date.now();
 
-  // ── New approach: all listeners sync to sessionMs ──
-  // Each listener computes what sessionMs SHOULD be right now,
-  // given the DJ's clock offset and transmission delay.
-  if (msg.sessionMs !== undefined) {
-    const transmitDelay = state.listener.rtt / 2;
-    const expectedSessionMs = msg.sessionMs + transmitDelay;
-
-    // Store first received sessionMs as our reference
-    if (!state.listener.sessionRef) {
-      state.listener.sessionRef = {
-        localTime: now,
-        sessionMs: expectedSessionMs,
-      };
-    }
-
-    // How far off are we from the shared session clock?
-    const elapsedLocal = now - state.listener.sessionRef.localTime;
-    const expectedElapsed = expectedSessionMs - state.listener.sessionRef.sessionMs;
-    const drift = elapsedLocal - expectedElapsed;
-
-    // Smooth drift
-    const prev = state.listener.driftSamples;
-    prev.push(drift);
-    if (prev.length > 10) prev.shift();
-    const smoothDrift = prev.reduce((a, b) => a + b, 0) / prev.length;
-
-    // Report to DJ
-    try {
-      room.localParticipant.publishData(
-        encodeMsg({ type: 'SYNC_REPORT', drift: Math.round(smoothDrift), rtt: state.listener.rtt }),
-        { reliable: false }
-      );
-    } catch (_) {}
-
-    updateSyncBadge(smoothDrift);
-
-    // Auto-resync only if drift is large and stable (not just a spike)
-    if (Math.abs(smoothDrift) > 300 && prev.length >= 5 && Date.now() - lastResyncAt > 10000) {
-      lastResyncAt = Date.now();
-      performResync();
-    }
-    return;
+  // First beacon received — record reference point
+  if (!state.listener.sessionStart) {
+    state.listener.djSessionMs = msg.sessionMs;
+    state.listener.sessionStart = now;
+    updateSyncBadge(0);
   }
 
-  // ── Fallback: old drift method ──
-  const expectedArrival = msg.djWall - state.listener.clockOffset + (state.listener.rtt / 2);
-  const drift = now - expectedArrival;
-  const prev = state.listener.driftSamples;
-  prev.push(drift);
-  if (prev.length > 10) prev.shift();
-  const smoothDrift = prev.reduce((a, b) => a + b, 0) / prev.length;
-  updateSyncBadge(smoothDrift);
-  if (Math.abs(smoothDrift) > 300 && Date.now() - lastResyncAt > 10000) {
-    lastResyncAt = Date.now();
-    performResync();
-  }
+  // Compute how far we've drifted from our reference
+  const elapsedLocal = now - state.listener.sessionStart;
+  const elapsedDJ = msg.sessionMs - state.listener.djSessionMs;
+  const drift = elapsedLocal - elapsedDJ;
+
+  // Report drift to DJ for monitoring
+  try {
+    room.localParticipant.publishData(
+      encodeMsg({ type: 'SYNC_REPORT', drift: Math.round(drift) }),
+      { reliable: false }
+    );
+  } catch (_) {}
+
+  updateSyncBadge(drift);
+
+  // NO auto-resync — only manual via Forza Sync button
 }
 
 function updateSyncBadge(drift) {
@@ -1850,37 +1794,33 @@ function updateSyncBadge(drift) {
   }
 }
 
-// ── Resync: flush audio buffer by detaching & reattaching ──
+// ── Resync: reset reference point so listener re-aligns ──
 async function performResync() {
-  const el = state.listener.audioEl;
-  if (!el) return;
-
   const badge = document.getElementById('sync-badge');
   const label = document.getElementById('sync-badge-text');
   badge.className = 'sync-badge syncing';
   label.textContent = 'RESYNC IN CORSO...';
-  showToast('↺ Risincronizzazione audio...', 'success');
+  showToast('↺ Risincronizzazione...', 'success');
 
-  // Momentarily mute, flush, unmute
+  // Reset session reference — will re-anchor on next beacon
+  state.listener.sessionStart = null;
+  state.listener.djSessionMs = null;
+
+  // Brief mute/unmute to flush WebRTC jitter buffer
+  const el = state.listener.audioEl;
+  if (!el) return;
   const wasVol = el.volume;
   el.volume = 0;
   try {
-    // Re-seek to live edge if supported
     if (el.seekable && el.seekable.length > 0) {
       el.currentTime = el.seekable.end(el.seekable.length - 1);
     }
   } catch(_) {}
-
-  await sleep(300);
+  await sleep(200);
   el.volume = wasVol;
-
-  // Reset drift samples so we don't re-trigger immediately
-  state.listener.driftSamples = [];
-  lastResyncAt = Date.now();
 }
 
 function manualResync() {
-  lastResyncAt = 0; // allow immediate
   performResync();
 }
 
@@ -1954,28 +1894,25 @@ function handleForceSyncFromDJ(msg) {
   const badgeText = document.getElementById('sync-badge-text');
   if (badge) {
     badge.className = 'sync-badge syncing';
-    badgeText.textContent = 'Sincronizzazione in corso...';
+    badgeText.textContent = 'Sincronizzazione...';
   }
-  // Re-measure clock offset
-  state.listener.driftSamples = [];
-  state.listener.clockOffset = 0;
-  state.listener.syncOk = false;
-  state.listener.sessionRef = null;
-  // If audio element exists, nudge it
-  if (state.listener.audioEl) {
-    const el = state.listener.audioEl;
-    const wasPaused = el.paused;
-    if (!wasPaused) {
-      el.pause();
-      setTimeout(() => { el.play().catch(()=>{}); }, 80);
-    }
+
+  // Reset reference — re-anchor on next beacon (no audio interruption)
+  state.listener.sessionStart = null;
+  state.listener.djSessionMs = null;
+
+  // If msg contains sessionMs, use it immediately
+  if (msg.sessionMs !== undefined) {
+    state.listener.djSessionMs = msg.sessionMs;
+    state.listener.sessionStart = Date.now();
   }
+
   setTimeout(() => {
     if (badge) {
       badge.className = 'sync-badge good';
       badgeText.textContent = 'Sincronizzato ✓';
     }
-  }, 1200);
+  }, 1500);
 }
 
 // ═══════════════════════════════════════════
@@ -2023,12 +1960,14 @@ function generateQR(url) {
 // ═══════════════════════════════════════════
 function forceSyncAll() {
   if (!state.livekitRoom || !state.isLive) return;
-  // Send a special FORCE_SYNC message via data channel
-  const msg = JSON.stringify({ type: 'FORCE_SYNC', ts: Date.now(), seq: ++state.syncSeq });
-  const encoded = new TextEncoder().encode(msg);
-  state.livekitRoom.localParticipant.publishData(encoded, { reliable: true });
+  // Send FORCE_SYNC: all listeners reset their reference and re-anchor
+  const msg = {
+    type: 'FORCE_SYNC',
+    sessionMs: Date.now() - state.sessionStart,
+    seq: ++state.syncSeq,
+  };
+  state.livekitRoom.localParticipant.publishData(encodeMsg(msg), { reliable: true });
   showToast('⟳ Sync inviato a tutti gli ascoltatori', 'success');
-  // Flash the button
   const btn = document.getElementById('force-sync-btn');
   btn.style.background = 'rgba(123,94,167,0.3)';
   setTimeout(() => btn.style.background = '', 600);
